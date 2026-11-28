@@ -175,6 +175,19 @@ body.dnd{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .tz .slot,.pool .slot{width:68px;height:68px;flex:0 0 68px;aspect-ratio:auto}
 .tz .rk{display:none}
 @media (max-width:520px){.tl{flex-basis:84px;font-size:12px}}
+.aw{cursor:pointer}
+.tile.win .im{box-shadow:0 0 0 3px #f5c242}
+.sb{position:absolute;left:4px;top:4px;width:26px;height:26px;border-radius:13px;border:0;background:rgba(15,14,30,.85);color:#fff;font-size:14px;line-height:1;cursor:pointer;opacity:0;padding:0}
+.sb.on{opacity:1;background:#f5c242;color:#1c1b2f}
+@media (hover:hover){.tile:hover .sb,.sb:focus-visible{opacity:1}}
+@media (hover:none){.sb{opacity:.9}}
+@media (max-width:520px){.sb{width:20px;height:20px;font-size:11px;left:2px;top:2px}}
+.nom{margin-bottom:14px}
+.nomh{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.nomh h2{margin:0;flex:1}
+.nomtitle{flex:1;min-width:200px;font:500 16px Unbounded,sans-serif}
+.awbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.awbar .in{flex:1;min-width:160px}
 .empty{background:var(--surface);border:1.5px dashed var(--line);border-radius:14px;padding:40px 20px;text-align:center;color:var(--muted)}
 .empty p{margin:0 0 16px}
 dialog{border:none;border-radius:16px;padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 24px);background:var(--surface);color:var(--ink)}
@@ -218,7 +231,7 @@ input[type=range]{width:100%;accent-color:var(--c)}
       <input type="file" id="file" accept="application/json" hidden>
     </div>
   </header>
-  <nav class="tabs"><button class="tab" id="tabGames">Игры</button><button class="tab" id="tabStats">Статистика</button><button class="tab" id="tabTops">Мои топы</button><button class="tab" id="tabTiers">Тир-лист</button><button class="btn auth" id="authBtn" hidden>Войти</button></nav>
+  <nav class="tabs"><button class="tab" id="tabGames">Игры</button><button class="tab" id="tabStats">Статистика</button><button class="tab" id="tabTops">Мои топы</button><button class="tab" id="tabTiers">Тир-лист</button><button class="tab" id="tabAwards">Номинации</button><button class="btn auth" id="authBtn" hidden>Войти</button></nav>
   <div class="note" id="note" hidden>Браузер не даёт сохранять данные на диск, поэтому оценки живут только до закрытия страницы. Сделай экспорт или подключи свою базу.</div>
   <div id="viewGames">
   <div class="bar">
@@ -229,7 +242,6 @@ input[type=range]{width:100%;accent-color:var(--c)}
     <select id="fStatus" aria-label="Статус"></select>
     <select id="fCat" aria-label="Категория"></select>
     <select id="hideSt" aria-label="Скрыть статус"></select>
-    <select id="fGenre" aria-label="Жанр"></select>
     <select id="fStudio" aria-label="Студия"></select>
     <select id="fFranchise" aria-label="Франшиза"></select>
     <button class="btn" id="missBtn" aria-pressed="false" hidden>⚠ Показать недоработки</button>
@@ -254,9 +266,10 @@ input[type=range]{width:100%;accent-color:var(--c)}
   <div id="viewStats" hidden></div>
   <div id="viewTops" hidden></div>
   <div id="viewTiers" hidden></div>
+  <div id="viewAwards" hidden></div>
 </div>
 
-<datalist id="dlStudio"></datalist><datalist id="dlFranchise"></datalist><datalist id="dlGenre"></datalist>
+<datalist id="dlStudio"></datalist><datalist id="dlFranchise"></datalist>
 <dialog id="loginDlg"><div class="lg">
   <h2>Вход владельца</h2>
   <label class="f">Пароль<input class="in" id="lgPass" type="password" autocomplete="current-password"></label>
@@ -282,7 +295,7 @@ const CONFIG = {
 /* ============ СЛОЙ ДАННЫХ ============
    Таблицы: games и tops (см. supabase.sql). Если Supabase не настроен — localStorage.
    ratings: оценки 0–10; любая из четырёх (story, gameplay, sound, visual) может быть null — критерий не оценён.
-   genres: ['строки'] — свободные теги жанров.
+   Номинации лежат внутри топов: awards: { '2025': [{id, title, nominees: [id игр], winner: id | null}] }.
    У игры есть categories: ['cinema' | 'walking' | 'vn'] (интерактивное кино, симулятор ходьбы, визуальные новеллы).
    Топы: loved (до 100), hated (до 50), cat_best (до 25) и cat_worst (до 10): общий топ игр с любой из трёх
    категорий. Везде массивы id игр по порядку. */
@@ -291,12 +304,12 @@ const sb = (CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY && window.supabase)
 const ok = r => { if(r.error) throw new Error(r.error.message); return r.data; };
 const fromRow = r => ({
   id: r.id, title: r.title, year: r.year ?? '', studios: r.studios || [], franchises: r.franchises || [],
-  statuses: r.statuses || [], categories: r.categories || [], genres: r.genres || [], cover: r.cover || '', rated: r.rated !== false, ratings: r.ratings || {},
+  statuses: r.statuses || [], categories: r.categories || [], cover: r.cover || '', rated: r.rated !== false, ratings: r.ratings || {},
   pros: r.pros || [], cons: r.cons || [], review: r.review || '', createdAt: Date.parse(r.created_at) || 0
 });
 const toRow = g => ({
   id: g.id, title: g.title, year: g.year ? Number(g.year) : null, studios: g.studios || [], franchises: g.franchises || [],
-  statuses: g.statuses || [], categories: g.categories || [], genres: g.genres || [], cover: g.cover || null, rated: g.rated !== false, ratings: g.ratings || {},
+  statuses: g.statuses || [], categories: g.categories || [], cover: g.cover || null, rated: g.rated !== false, ratings: g.ratings || {},
   pros: g.pros || [], cons: g.cons || [], review: g.review || '', created_at: new Date(g.createdAt || Date.now()).toISOString()
 });
 
@@ -358,7 +371,7 @@ const rv = (g,k) => { const v = g.ratings?.[k]; return (v === null || v === unde
 const critVal = (g,k) => !g.rated ? null : (k === 'game' ? total(g) : rv(g,k));
 const critRow = (g,c) => { const v = rv(g,c.key); return `<div class="row"><span>${c.label}</span><div class="track"><div class="fill" style="width:${(v ?? 0)*10}%;background:${c.color}"></div></div><b>${v === null ? '—' : fmt(v)}</b></div>`; };
 const STATUSES = ['Играю','Скорые планы','Дальние планы','Пройдено','Брошено','Отложено','Заморожено'];
-const norm = g => ({...g, statuses: g.statuses || [], categories: g.categories || [], genres: g.genres || [], rated: g.rated !== false, studios: g.studios || (g.studio ? [g.studio] : []), franchises: g.franchises || (g.franchise ? [g.franchise] : [])});
+const norm = g => ({...g, statuses: g.statuses || [], categories: g.categories || [], rated: g.rated !== false, studios: g.studios || (g.studio ? [g.studio] : []), franchises: g.franchises || (g.franchise ? [g.franchise] : [])});
 const fmt = n => (Math.round(n * 10) / 10).toFixed(1);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
@@ -380,6 +393,7 @@ const GROUPS = [{id:'main', label:'Общие', keys:['loved','hated']}, {id:'ca
 let topsGroup = 'main';
 let tops = Object.fromEntries(Object.keys(LISTS).map(k => [k, []]));
 tops.tiers = {};   // тир-лист: { 'название тира': [id игр по порядку] }
+tops.awards = {};  // номинации по годам
 const TIERS = ['Ультимейт 10','10','9,5+','9,5','9,5 -','9','Слабая 9','8,5 (9)','8,5','8,5 -','8(5)','8','на пол ставки 8','7,5','7+','7','6,5+','6,5','6','6(5,5)','5(5,5)','5','4','4(3,5)','3(3,5)','3','2','1'];
 const TIER_DEFAULT = {10:'10', 9.5:'9,5', 9:'9', 8.5:'8,5', 8:'8', 7.5:'7,5', 7:'7', 6.5:'6,5', 6:'6', 5.5:'6(5,5)', 5:'5', 4.5:'5', 4:'4', 3.5:'4(3,5)', 3:'3', 2.5:'3(3,5)', 2:'2', 1.5:'2', 1:'1', 0.5:'1', 0:'1'};
 const tierColor = i => i === 0 ? 'linear-gradient(135deg,#ffd45a,#ff8a3c)' : `hsl(${Math.round((i-1)/(TIERS.length-2)*200)},72%,62%)`;
@@ -402,9 +416,17 @@ async function load(){ try {
     const arr = ((t.tiers || {})[label] || []).filter(id => byId.has(id) && byId.get(id).rated && !seenT.has(id) && seenT.add(id));
     if(arr.length) clean.tiers[label] = arr;
   }
+  clean.awards = {};
+  for(const [y, list] of Object.entries(t.awards || {})){
+    if(!/^\d{4}$/.test(y) || !Array.isArray(list)) continue;
+    clean.awards[y] = list.filter(n => n && n.id && typeof n.title === 'string').map(n => {
+      const nominees = (n.nominees || []).filter((id, i, a) => byId.has(id) && a.indexOf(id) === i);
+      return {id: n.id, title: n.title, nominees, winner: nominees.includes(n.winner) ? n.winner : null};
+    });
+  }
   if(isOwner && games.length && changed){ try { await Store.saveTops(clean); } catch {} }
   tops = clean;
-  render(); if(view === 'stats') renderStats(); if(view === 'tops') renderTops(); if(view === 'tiers') renderTiers();
+  render(); if(view === 'stats') renderStats(); if(view === 'tops') renderTops(); if(view === 'tiers') renderTiers(); if(view === 'awards') renderAwards();
   } catch(e){ toast('Не удалось загрузить данные: ' + e.message); }
 }
 
@@ -710,12 +732,110 @@ DnD.attach($('viewTiers'), {
   }
 });
 
+/* ---------- номинации по годам ---------- */
+let awardYear = null;
+const uid = () => 'n' + Math.random().toString(36).slice(2, 8);
+const awardTile = (g, nomId, win) => `<div class="tile aw${win ? ' win' : ''}" data-id="${esc(g.id)}" tabindex="0" role="button" aria-label="${esc(g.title + (win ? ', победитель' : ''))}" title="${esc(g.title)}">
+  <div class="im">${g.cover ? `<img src="${esc(g.cover)}" alt="" draggable="false" loading="lazy" referrerpolicy="no-referrer">` : phHTML(g.title)}</div>
+  <span class="tn">${esc(g.title)}</span>
+  ${isOwner
+    ? `<button class="sb${win ? ' on' : ''}" data-act="win" data-nom="${nomId}" data-id="${esc(g.id)}" aria-label="${win ? 'Снять победителя' : 'Сделать победителем'}: ${esc(g.title)}">★</button><button class="x" data-act="rmn" data-nom="${nomId}" data-id="${esc(g.id)}" aria-label="Убрать из номинации: ${esc(g.title)}">×</button>`
+    : (win ? '<span class="rk" style="background:#f5c242;color:#1c1b2f">★</span>' : '')}</div>`;
+function renderAwards(){
+  const box = $('viewAwards'), A = tops.awards || {}, byId = new Map(games.map(g => [g.id, g]));
+  const years = Object.keys(A).map(Number).sort((a,b) => b - a);
+  if(!years.length && !isOwner){ box.innerHTML = '<div class="empty"><p>Номинаций пока нет.</p></div>'; return; }
+  if(!years.includes(awardYear)) awardYear = years.length ? years[0] : null;
+  const segs = years.length ? `<div class="segs" role="group" aria-label="Год">${years.map(y => `<button class="seg" data-year="${y}" aria-pressed="${y === awardYear}">${y}</button>`).join('')}</div>` : '';
+  const addYear = isOwner ? `<div class="awbar"><input class="in" id="newYear" type="number" min="1950" max="2100" placeholder="Год" aria-label="Новый год" style="flex:0 0 120px;min-width:0"><button class="btn" data-act="addyear">Добавить год</button></div>` : '';
+  let body = '';
+  if(awardYear === null){
+    body = '<div class="empty"><p>Добавь год, чтобы создать для него номинации. Игры могут быть любого года выпуска.</p></div>';
+  } else {
+    const noms = A[awardYear] || [], others = years.filter(y => y !== awardYear && (A[y] || []).length);
+    const tools = isOwner ? `<div class="awbar"><input class="in" id="newNom" placeholder="Новая номинация, например «Лучший саундтрек»" aria-label="Название новой номинации"><button class="btn primary" data-act="addnom">Добавить номинацию</button></div>
+      <div class="awbar">${others.length ? `<select class="in" id="copyYear" aria-label="Откуда скопировать названия" style="flex:0 0 auto;min-width:0">${others.map(y => `<option>${y}</option>`).join('')}</select><button class="btn" data-act="copy">Скопировать названия номинаций</button>` : ''}<button class="btn danger" data-act="delyear">Удалить год ${awardYear}</button></div>` : '';
+    const panels = noms.map(n => {
+      const ids = n.nominees.filter(id => byId.has(id));
+      const ordered = n.winner && ids.includes(n.winner) ? [n.winner, ...ids.filter(id => id !== n.winner)] : ids;
+      return `<section class="panel nom"><div class="nomh">${isOwner ? `<input class="in nomtitle" data-nom="${n.id}" value="${esc(n.title)}" aria-label="Название номинации">` : `<h2>${esc(n.title)}</h2>`}
+        <span class="muted">${plural(ids.length, ['номинант','номинанта','номинантов'])}</span>${isOwner ? `<button class="btn danger" data-act="delnom" data-nom="${n.id}">Удалить номинацию</button>` : ''}</div>
+        ${isOwner ? `<div class="addbox"><input class="in" id="addn_${n.id}" data-nom="${n.id}" autocomplete="off" placeholder="Добавить номинанта: начни вводить название (любой год выпуска)" aria-label="Добавить номинанта: ${esc(n.title)}"><div class="sugg" id="sgn_${n.id}" hidden></div></div>` : ''}
+        ${ordered.length ? `<div class="tgrid">${ordered.map(id => awardTile(byId.get(id), n.id, id === n.winner)).join('')}</div>` : '<p class="muted">Номинантов пока нет.</p>'}</section>`;
+    }).join('');
+    body = tools + (noms.length ? panels : `<div class="empty"><p>${isOwner ? 'Номинаций для этого года пока нет. Добавь первую выше.' : 'Для этого года номинаций пока нет.'}</p></div>`);
+  }
+  box.innerHTML = segs + addYear + body;
+}
+async function saveAwards(sel){
+  try { await Store.saveTops(tops); } catch(e){ toast('Не удалось сохранить: ' + e.message); }
+  renderAwards(); if(sel){ const el = document.querySelector(sel); if(el) el.focus(); }
+}
+const findNom = id => ((tops.awards || {})[awardYear] || []).find(n => n.id === id);
+const armed = (b, label) => { if(b.dataset.armed) return true; b.dataset.armed = '1'; b.textContent = label; return false; };
+$('viewAwards').addEventListener('click', e => {
+  const sg = e.target.closest('button[data-year]');
+  if(sg){ awardYear = Number(sg.dataset.year); renderAwards(); return; }
+  const b = e.target.closest('button[data-act]');
+  if(b){
+    if(!isOwner) return;
+    const act = b.dataset.act, A = tops.awards = tops.awards || {}, n = b.dataset.nom ? findNom(b.dataset.nom) : null;
+    if(act === 'addyear'){
+      const y = parseInt($('newYear').value);
+      if(!(y >= 1950 && y <= 2100)){ toast('Введи год от 1950 до 2100'); return; }
+      if(!A[y]) A[y] = []; awardYear = y; saveAwards(); return;
+    }
+    if(awardYear === null || !A[awardYear]) return;
+    if(act === 'addnom'){
+      const t = $('newNom').value.trim(); if(!t){ toast('Введи название номинации'); return; }
+      A[awardYear].push({id: uid(), title: t, nominees: [], winner: null}); saveAwards('#newNom'); return;
+    }
+    if(act === 'copy'){
+      const from = A[$('copyYear').value] || [], have = new Set(A[awardYear].map(x => x.title.toLowerCase()));
+      from.forEach(x => { if(!have.has(x.title.toLowerCase())) A[awardYear].push({id: uid(), title: x.title, nominees: [], winner: null}); });
+      saveAwards(); return;
+    }
+    if(act === 'delyear'){ if(!armed(b, 'Точно удалить год?')) return; delete A[awardYear]; awardYear = null; saveAwards(); return; }
+    if(!n) return;
+    if(act === 'delnom'){ if(!armed(b, 'Точно удалить?')) return; A[awardYear] = A[awardYear].filter(x => x !== n); saveAwards(); return; }
+    if(act === 'addn'){ if(!n.nominees.includes(b.dataset.id)) n.nominees.push(b.dataset.id); saveAwards('#addn_' + n.id); return; }
+    if(act === 'rmn'){ n.nominees = n.nominees.filter(x => x !== b.dataset.id); if(n.winner === b.dataset.id) n.winner = null; saveAwards(); return; }
+    if(act === 'win'){ n.winner = n.winner === b.dataset.id ? null : b.dataset.id; saveAwards(); return; }
+    return;
+  }
+  const tile = e.target.closest('.tile[data-id]');
+  if(tile) openGame(games.find(g => g.id === tile.dataset.id));
+});
+$('viewAwards').addEventListener('change', e => {
+  const el = e.target; if(!isOwner || !el.classList.contains('nomtitle')) return;
+  const n = findNom(el.dataset.nom); if(!n) return;
+  const t = el.value.trim(); if(!t){ el.value = n.title; return; }
+  n.title = t; saveAwards();
+});
+$('viewAwards').addEventListener('input', e => {
+  const inp = e.target; if(!inp.id || !inp.id.startsWith('addn_')) return;
+  const n = findNom(inp.dataset.nom), sg = $('sgn_' + inp.dataset.nom), q = inp.value.trim().toLowerCase();
+  if(!n || !q){ sg.hidden = true; return; }
+  const found = games.filter(g => !n.nominees.includes(g.id) && g.title.toLowerCase().includes(q))
+    .sort((a,b) => (b.title.toLowerCase().startsWith(q) - a.title.toLowerCase().startsWith(q)) || a.title.localeCompare(b.title,'ru')).slice(0, 8);
+  sg.innerHTML = found.length
+    ? found.map(g => `<button class="sg" data-act="addn" data-nom="${n.id}" data-id="${esc(g.id)}">${g.cover ? `<img src="${esc(g.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="sgi">${initial(g.title)}</span>`}<span>${esc(g.title)}</span><small>${esc(g.year || '')}</small></button>`).join('')
+    : '<div class="muted" style="padding:10px">Ничего не найдено.</div>';
+  sg.hidden = false;
+});
+$('viewAwards').addEventListener('keydown', e => {
+  const t = e.target;
+  if(e.key === 'Enter' && t.id && t.id.startsWith('addn_')){ e.preventDefault(); const first = $('sgn_' + t.dataset.nom).querySelector('button.sg'); if(first) first.click(); }
+  else if(e.key === 'Enter' && (t.id === 'newNom' || t.id === 'newYear')){ e.preventDefault(); t.closest('.awbar').querySelector('button').click(); }
+  else if((e.key === 'Enter' || e.key === ' ') && t.classList && t.classList.contains('tile')){ e.preventDefault(); openGame(games.find(g => g.id === t.dataset.id)); }
+});
+
 function setView(v){
   view = v;
-  const map = {games:['viewGames','tabGames'], stats:['viewStats','tabStats'], tops:['viewTops','tabTops'], tiers:['viewTiers','tabTiers']};
+  const map = {games:['viewGames','tabGames'], stats:['viewStats','tabStats'], tops:['viewTops','tabTops'], tiers:['viewTiers','tabTiers'], awards:['viewAwards','tabAwards']};
   Object.entries(map).forEach(([name,[vw,tab]]) => { $(vw).hidden = name !== v; $(tab).setAttribute('aria-current', name === v ? 'page' : 'false'); });
   $('tools').hidden = v !== 'games';
-  if(v === 'stats') renderStats(); if(v === 'tops') renderTops(); if(v === 'tiers') renderTiers();
+  if(v === 'stats') renderStats(); if(v === 'tops') renderTops(); if(v === 'tiers') renderTiers(); if(v === 'awards') renderAwards();
   try { history.replaceState(null, '', '#' + v); } catch {}
 }
 
@@ -763,11 +883,11 @@ const cmpCrit = (key, rev) => (a,b) => {
 function cmpYear(dir){ return (a,b) => { const x=yr(a), y=yr(b); if(x===null&&y===null) return 0; if(x===null) return 1; if(y===null) return -1; return dir*(x-y) || a.title.localeCompare(b.title,'ru'); }; }
 
 function render(){
-  renderHidden(); fillMiss(); fillFilter('fGenre','genres','Все жанры'); fillFilter('fStudio','studios','Все студии'); fillFilter('fFranchise','franchises','Все франшизы');
-  const q = $('q').value.trim().toLowerCase(), sort = $('sort').value, fs = $('fStudio').value, ff = $('fFranchise').value, st = $('fStatus').value, ct = $('fCat').value, yf = parseInt($('yFrom').value) || null, yt = parseInt($('yTo').value) || null, ms = isOwner ? $('fMiss').value : '', gn = $('fGenre').value;
+  renderHidden(); fillMiss(); fillFilter('fStudio','studios','Все студии'); fillFilter('fFranchise','franchises','Все франшизы');
+  const q = $('q').value.trim().toLowerCase(), sort = $('sort').value, fs = $('fStudio').value, ff = $('fFranchise').value, st = $('fStatus').value, ct = $('fCat').value, yf = parseInt($('yFrom').value) || null, yt = parseInt($('yTo').value) || null, ms = isOwner ? $('fMiss').value : '';
   let items = games.filter(g =>
-    (!q || [g.title,...g.studios,...g.franchises,...g.genres].some(v => (v||'').toLowerCase().includes(q))) &&
-    (!st || g.statuses.includes(st)) && (!ct || g.categories.includes(ct)) && (!yf || (yr(g) !== null && yr(g) >= yf)) && (!yt || (yr(g) !== null && yr(g) <= yt)) && (!fs || g.studios.includes(fs)) && (!ff || g.franchises.includes(ff)) && (!ms || hasMiss(g, ms)) && (!gn || g.genres.includes(gn)) && !isHiddenBySt(g));
+    (!q || [g.title,...g.studios,...g.franchises].some(v => (v||'').toLowerCase().includes(q))) &&
+    (!st || g.statuses.includes(st)) && (!ct || g.categories.includes(ct)) && (!yf || (yr(g) !== null && yr(g) >= yf)) && (!yt || (yr(g) !== null && yr(g) <= yt)) && (!fs || g.studios.includes(fs)) && (!ff || g.franchises.includes(ff)) && (!ms || hasMiss(g, ms)) && !isHiddenBySt(g));
   const sorters = {
     new:(a,b)=> sortRev ? (a.createdAt||0)-(b.createdAt||0) : (b.createdAt||0)-(a.createdAt||0),
     total:cmpCrit('game',sortRev), story:cmpCrit('story',sortRev), gameplay:cmpCrit('gameplay',sortRev), sound:cmpCrit('sound',sortRev), visual:cmpCrit('visual',sortRev),
@@ -786,7 +906,7 @@ function render(){
       ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="cover ph">${esc(g.title.charAt(0).toUpperCase())}</div>`}
       <div class="body">
         <div class="top">
-          <div><h3>${esc(g.title)}</h3><div class="meta">${[g.year, g.studios.join(', ')].filter(Boolean).map(esc).join(', ') || 'Без года и студии'}${g.franchises.length ? `<br>Франшиза: ${esc(g.franchises.join(', '))}` : ''}${g.genres.length ? `<br>Жанр: ${esc(g.genres.join(', '))}` : ''}</div></div>
+          <div><h3>${esc(g.title)}</h3><div class="meta">${[g.year, g.studios.join(', ')].filter(Boolean).map(esc).join(', ') || 'Без года и студии'}${g.franchises.length ? `<br>Франшиза: ${esc(g.franchises.join(', '))}` : ''}</div></div>
           <div class="total">${g.rated ? fmt(total(g)) : '—'}<small>${g.rated ? 'игра' : 'без оценки'}</small></div>
         </div>
         ${badges(g)}
@@ -813,7 +933,7 @@ function openView(g){
       ${g.cover ? `<img class="cover" src="${esc(g.cover)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cover ph',textContent:'?'}))">` : `<div class="cover ph">${esc(g.title.charAt(0).toUpperCase())}</div>`}
       <div class="body">
         <h2>${esc(g.title)}</h2>
-        <div class="meta muted">${[g.year, g.studios.join(', ')].filter(Boolean).map(esc).join(', ')}${g.franchises.length ? `<br>Франшиза: ${esc(g.franchises.join(', '))}` : ''}${g.genres.length ? `<br>Жанр: ${esc(g.genres.join(', '))}` : ''}</div>
+        <div class="meta muted">${[g.year, g.studios.join(', ')].filter(Boolean).map(esc).join(', ')}${g.franchises.length ? `<br>Франшиза: ${esc(g.franchises.join(', '))}` : ''}</div>
         ${badges(g)}
         ${g.rated ? `<div class="total" style="text-align:left">${fmt(total(g))}<small>игра в целом</small></div>` : ''}
       </div>
@@ -851,7 +971,7 @@ function makeChips(id, initial, listId, label){
 }
 
 function openForm(game){
-  const g = game || {id:null,title:'',year:'',statuses:[],categories:[],genres:[],rated:true,studios:[],franchises:[],review:'',pros:[],cons:[],ratings:{}};
+  const g = game || {id:null,title:'',year:'',statuses:[],categories:[],rated:true,studios:[],franchises:[],review:'',pros:[],cons:[],ratings:{}};
   const form = $('form');
   form.innerHTML = `
     <h2>${game ? 'Оценка игры' : 'Новая игра'}</h2>
@@ -863,7 +983,6 @@ function openForm(game){
       <div class="f">Студии<div class="chips" id="ch_studios"></div></div>
       <div class="f">Франшизы<div class="chips" id="ch_franchises"></div></div>
     </div>
-    <div class="f">Жанры<div class="chips" id="ch_genres"></div></div>
     <fieldset class="stf"><legend>Статусы</legend><div class="sts pick">${STATUSES.map(x => `<label class="pill"><input type="checkbox" value="${esc(x)}" ${(g.statuses||[]).includes(x) ? 'checked' : ''}><span>${esc(x)}</span></label>`).join('')}</div></fieldset>
     <fieldset class="stf"><legend>Категории</legend><div class="sts pickc">${CATEGORIES.map(c => `<label class="pill"><input type="checkbox" value="${c.id}" ${(g.categories||[]).includes(c.id) ? 'checked' : ''}><span>${esc(c.label)}</span></label>`).join('')}</div></fieldset>
     <label class="f">Ссылка на обложку<input class="in" id="f_cover" type="url" placeholder="https://..." value="${esc(g.cover)}"></label>
@@ -891,10 +1010,9 @@ function openForm(game){
   CRITERIA.forEach(c => { $('r_'+c.key).oninput = upd; if(c.key !== 'game') $('s_'+c.key).onchange = upd; }); upd();
   const syncRated = () => $('ratebox').hidden = !$('f_rated').checked; $('f_rated').onchange = syncRated; syncRated();
   const fillList = (id,key) => $(id).innerHTML = [...new Set(games.flatMap(x => x[key]).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('');
-  fillList('dlStudio','studios'); fillList('dlFranchise','franchises'); fillList('dlGenre','genres');
+  fillList('dlStudio','studios'); fillList('dlFranchise','franchises');
   const getStudios = makeChips('ch_studios', g.studios || [], 'dlStudio', 'Студия');
   const getFranchises = makeChips('ch_franchises', g.franchises || [], 'dlFranchise', 'Франшиза');
-  const getGenres = makeChips('ch_genres', g.genres || [], 'dlGenre', 'Жанр');
   const prev = $('prev'), cov = $('f_cover');
   const showPrev = () => { const u = cov.value.trim(); if(u){ prev.src = u; } else { prev.hidden = true; prev.removeAttribute('src'); } };
   prev.onload = () => prev.hidden = false; prev.onerror = () => prev.hidden = true;
@@ -914,7 +1032,7 @@ function openForm(game){
     const ratings = {}; CRITERIA.forEach(c => ratings[c.key] = (c.key !== 'game' && $('s_'+c.key).checked) ? null : Number($('r_'+c.key).value));
     const out = {
       id: g.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
-      title, year: $('f_year').value, studios: getStudios(), franchises: getFranchises(), genres: getGenres(), cover: $('f_cover').value.trim(),
+      title, year: $('f_year').value, studios: getStudios(), franchises: getFranchises(), cover: $('f_cover').value.trim(),
       rated: $('f_rated').checked, statuses: [...document.querySelectorAll('#form .pick input:checked')].map(i => i.value), categories: [...document.querySelectorAll('#form .pickc input:checked')].map(i => i.value),
       review: $('f_review').value.trim(), pros: lines($('f_pros').value), cons: lines($('f_cons').value),
       ratings, createdAt: g.createdAt || Date.now()
@@ -930,7 +1048,7 @@ function applyAuthUI(){
   $('authBtn').hidden = !sb; $('authBtn').textContent = isOwner ? 'Выйти' : 'Войти';
   $('addBtn').hidden = !isOwner; $('importBtn').hidden = !isOwner; $('fMiss').hidden = !isOwner; $('missBtn').hidden = !isOwner; if(!isOwner) $('fMiss').value = '';
 }
-function setOwner(v){ isOwner = v; applyAuthUI(); render(); if(view === 'stats') renderStats(); if(view === 'tops') renderTops(); if(view === 'tiers') renderTiers(); }
+function setOwner(v){ isOwner = v; applyAuthUI(); render(); if(view === 'stats') renderStats(); if(view === 'tops') renderTops(); if(view === 'tiers') renderTiers(); if(view === 'awards') renderAwards(); }
 async function initAuth(){
   applyAuthUI();
   if(!sb) return;
@@ -974,14 +1092,14 @@ $('file').onchange = async e => {
   e.target.value = '';
 };
 $('fStatus').innerHTML = '<option value="">Все статусы</option>' + STATUSES.map(x => `<option>${esc(x)}</option>`).join('');
-$('fStatus').onchange = render; $('fCat').onchange = render; $('fMiss').onchange = render; $('fGenre').onchange = render;
+$('fStatus').onchange = render; $('fCat').onchange = render; $('fMiss').onchange = render;
 $('hideSt').onchange = () => { const v = $('hideSt').value; if(v){ hiddenSt.add(v); saveHidden(); } render(); };
 $('hiddenChips').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if(b){ hiddenSt.delete(b.dataset.s); saveHidden(); render(); } });
 $('missBtn').onclick = () => { $('fMiss').value = $('fMiss').value ? '' : 'any'; render(); };
 $('revBtn').onclick = () => { sortRev = !sortRev; $('revBtn').setAttribute('aria-pressed', String(sortRev)); render(); }; $('yFrom').oninput = render; $('yTo').oninput = render;
 $('fCat').innerHTML = '<option value="">Все категории</option>' + CATEGORIES.map(c => `<option value="${c.id}">${esc(c.label)}</option>`).join('');
-$('tabGames').onclick = () => setView('games'); $('tabStats').onclick = () => setView('stats'); $('tabTops').onclick = () => setView('tops'); $('tabTiers').onclick = () => setView('tiers');
-setView(['#stats','#tops','#tiers'].includes(location.hash) ? location.hash.slice(1) : 'games');
+$('tabGames').onclick = () => setView('games'); $('tabStats').onclick = () => setView('stats'); $('tabTops').onclick = () => setView('tops'); $('tabTiers').onclick = () => setView('tiers'); $('tabAwards').onclick = () => setView('awards');
+setView(['#stats','#tops','#tiers','#awards'].includes(location.hash) ? location.hash.slice(1) : 'games');
 initAuth().catch(() => {}).then(load);
 </script>
 </body>
